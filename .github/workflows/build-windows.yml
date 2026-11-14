@@ -1,0 +1,36 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/configuracion-programas-24hs
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Descargar codigo
+        uses: actions/checkout@v4
+
+      - name: Instalar .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restaurar dependencias
+        run: dotnet restore YoutubeCoverSchedulerV1.csproj
+
+      - name: Compilar y publicar EXE
+        run: dotnet publish YoutubeCoverSchedulerV1.csproj -c Release -r win-x64 --self-contained true /p:PublishSingleFile=true /p:IncludeNativeLibrariesForSelfExtract=true -o publish
+
+      - name: Guardar EXE como artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: YouTubeCoverSchedulerV2-Windows-x64
+          path: publish/
+          if-no-files-found: error
+          retention-days: 14
