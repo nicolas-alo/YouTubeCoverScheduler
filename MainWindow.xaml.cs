@@ -547,15 +547,20 @@ public partial class MainWindow : Window
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-            var name = new TextBlock
+            var nameBox = new TextBox
             {
-                Text = program.Name.ToUpperInvariant(),
+                Text = program.Name,
                 FontSize = 16,
                 FontWeight = FontWeights.Bold,
-                Margin = new Thickness(0, 0, 0, 10)
+                Padding = new Thickness(8, 5, 8, 5),
+                Margin = new Thickness(0, 0, 0, 10),
+                Background = new SolidColorBrush(Color.FromRgb(12, 14, 18)),
+                Foreground = Brushes.White,
+                BorderBrush = new SolidColorBrush(Color.FromRgb(52, 58, 70)),
+                VerticalContentAlignment = VerticalAlignment.Center
             };
-            Grid.SetRow(name, 0);
-            root.Children.Add(name);
+            Grid.SetRow(nameBox, 0);
+            root.Children.Add(nameBox);
 
             var imageRow = new Grid();
             imageRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(150) });
@@ -709,12 +714,42 @@ public partial class MainWindow : Window
 
             save.Click += (_, _) =>
             {
+                var newName = nameBox.Text.Trim();
+                if (string.IsNullOrWhiteSpace(newName))
+                {
+                    MessageBox.Show("Ingresá un nombre para el programa.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (_config.Programs.Any(p => !ReferenceEquals(p, program) &&
+                    string.Equals(p.Name, newName, StringComparison.OrdinalIgnoreCase)))
+                {
+                    MessageBox.Show("Ya existe otro programa con ese nombre.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                var oldName = program.Name;
+                if (!string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase))
+                {
+                    _config.RemovedPrograms ??= new List<string>();
+                    if (DefaultPrograms.Contains(oldName, StringComparer.OrdinalIgnoreCase) &&
+                        !_config.RemovedPrograms.Contains(oldName, StringComparer.OrdinalIgnoreCase))
+                        _config.RemovedPrograms.Add(oldName);
+
+                    _config.RemovedPrograms.RemoveAll(n => string.Equals(n, newName, StringComparison.OrdinalIgnoreCase));
+                    program.Name = newName;
+                }
+
                 var selected = playlist.SelectedItem as PlaylistInfo;
-                program.PlaylistId = selected?.Id ?? program.PlaylistId;
-                program.PlaylistName = selected?.Title ?? program.PlaylistName;
+                if (selected != null)
+                {
+                    program.PlaylistId = selected.Id;
+                    program.PlaylistName = selected.Title;
+                }
                 program.StreamKey = keyBox.Visibility == Visibility.Visible ? keyBox.Password : keyVisible.Text;
                 SaveConfig();
-                MessageBox.Show($"Configuración guardada para {program.Name}.", "V2", MessageBoxButton.OK, MessageBoxImage.Information);
+                RenderPrograms();
+                RenderConfigPrograms();
+                MessageBox.Show($"Configuración guardada para {program.Name}. La playlist conserva su vinculación por ID.", "V2", MessageBoxButton.OK, MessageBoxImage.Information);
             };
 
             Grid.SetRow(settings, 2);
