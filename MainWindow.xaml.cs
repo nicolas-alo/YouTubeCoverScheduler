@@ -15,7 +15,7 @@ namespace YouTubeCoverSchedulerV1;
 
 public partial class MainWindow : Window
 {
-    private const string VideoId = "kOZ9w9H6SAE";
+    private const string DefaultVideoId = "kOZ9w9H6SAE";
     private const string AppName = "YouTube Cover Scheduler V2";
     private static readonly string DataFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "YouTubeCoverSchedulerV2");
     private static readonly string ConfigPath = Path.Combine(DataFolder, "config.json");
@@ -60,17 +60,23 @@ public partial class MainWindow : Window
             if (File.Exists(ConfigPath)) _config = JsonSerializer.Deserialize<ConfigModel>(File.ReadAllText(ConfigPath)) ?? new ConfigModel();
         }
         catch { _config = new ConfigModel(); }
+        if (string.IsNullOrWhiteSpace(_config.GeneralVideoId)) _config.GeneralVideoId = DefaultVideoId;
+        _config.RemovedPrograms ??= new List<string>();
         ApplyConfigToUi();
     }
 
     private void EnsureDefaultPrograms()
     {
+        _config.RemovedPrograms ??= new List<string>();
         if (_config.Programs.Count == 0)
-            _config.Programs = DefaultPrograms.Select(n => new ProgramModel { Name = n }).ToList();
+            _config.Programs = DefaultPrograms
+                .Where(n => !_config.RemovedPrograms.Contains(n, StringComparer.OrdinalIgnoreCase))
+                .Select(n => new ProgramModel { Name = n }).ToList();
         else
         {
             foreach (var name in DefaultPrograms)
-                if (!_config.Programs.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                if (!_config.RemovedPrograms.Contains(name, StringComparer.OrdinalIgnoreCase) &&
+                    !_config.Programs.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
                     _config.Programs.Add(new ProgramModel { Name = name });
         }
         SaveConfig();
@@ -78,6 +84,8 @@ public partial class MainWindow : Window
 
     private void ApplyConfigToUi()
     {
+        GeneralVideoIdText.Text = _config.GeneralVideoId;
+        GeneralVideoIdDisplay.Text = _config.GeneralVideoId;
         Time1.Text = _config.Time1;
         Time2.Text = _config.Time2;
         GeneralTitleText.Text = string.IsNullOrWhiteSpace(_config.GeneralTitle)
@@ -111,6 +119,52 @@ public partial class MainWindow : Window
         TabConfig.Background = index == 2 ? (Brush)FindResource("Accent") : (Brush)new SolidColorBrush(Color.FromRgb(42,47,56));
         if (index == 1) RenderPrograms();
         if (index == 2) RenderConfigPrograms();
+    }
+
+    private async void LinkGeneralVideoButton_Click(object sender, RoutedEventArgs e)
+    {
+        var candidate = GeneralVideoIdText.Text.Trim();
+        if (string.IsNullOrWhiteSpace(candidate))
+        {
+            MessageBox.Show("Ingresá el ID del directo 24 HS.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (_youtube == null)
+        {
+            MessageBox.Show("Primero conectá YouTube para validar y vincular el ID.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        try
+        {
+            var request = _youtube.Videos.List("snippet,status");
+            request.Id = candidate;
+            var response = await request.ExecuteAsync();
+            if (response.Items.Count == 0)
+            {
+                MessageBox.Show("YouTube no encontró un video con ese ID en el canal autorizado.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var video = response.Items[0];
+            if (MessageBox.Show($"¿Vincular este video como DIRECTO GENERAL 24 HS?\n\n{video.Snippet.Title}\nID: {candidate}",
+                "Confirmar vínculo", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+
+            _config.GeneralVideoId = candidate;
+            _config.GeneralTitle = video.Snippet.Title ?? _config.GeneralTitle;
+            _config.GeneralThumbnailUrl = video.Snippet.Thumbnails?.Medium?.Url ?? video.Snippet.Thumbnails?.Default__?.Url ?? "";
+            GeneralVideoIdDisplay.Text = candidate;
+            GeneralTitleText.Text = _config.GeneralTitle;
+            SaveConfig();
+            await RefreshYouTubeStatusAsync();
+            MessageBox.Show("El directo general 24 HS quedó vinculado correctamente.", "Configuración", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(GetFriendlyError(ex), "No se pudo vincular el directo", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     private void ProgramButton_Click(object sender, RoutedEventArgs e)
@@ -269,7 +323,7 @@ public partial class MainWindow : Window
         if (_youtube == null) { YouTube24Text.Text = "24 HS: —"; YouTubeUnlistedText.Text = "NO LISTADO: —"; YouTubeStatusPreview.Source = null; return; }
         try
         {
-            var req = _youtube.Videos.List("snippet,status"); req.Id = VideoId;
+            var req = _youtube.Videos.List("snippet,status"); req.Id = _config.GeneralVideoId;
             var res = await req.ExecuteAsync();
             var general = res.Items.FirstOrDefault();
             if (general != null)
@@ -328,7 +382,7 @@ public partial class MainWindow : Window
 
             var candidates = response.Items
                 .Where(b => b?.Id != null)
-                .Where(b => !string.Equals(b.Id, VideoId, StringComparison.OrdinalIgnoreCase))
+                .Where(b => !string.Equals(b.Id, _config.GeneralVideoId, StringComparison.OrdinalIgnoreCase))
                 .Where(b => b.Status?.LifeCycleStatus == "ready" ||
                             b.Status?.LifeCycleStatus == "testing" ||
                             b.Status?.LifeCycleStatus == "live")
@@ -387,7 +441,7 @@ public partial class MainWindow : Window
             var secrets = GoogleClientSecrets.FromStream(stream).Secrets;
             var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(secrets, Scopes, "user", CancellationToken.None, new FileDataStore(TokenFolder, true));
             _youtube = new YouTubeService(new BaseClientService.Initializer { HttpClientInitializer = credential, ApplicationName = AppName });
-            var request = _youtube.Videos.List("snippet,status"); request.Id = VideoId;
+            var request = _youtube.Videos.List("snippet,status"); request.Id = _config.GeneralVideoId;
             var response = await request.ExecuteAsync();
             if (response.Items.Count == 0) throw new InvalidOperationException("No se encontró el directo general kOZ9w9H6SAE en la cuenta autorizada.");
             StatusText.Text = "CONECTADO A YOUTUBE"; StatusDot.Fill = FindResource("Green") as Brush;
@@ -669,6 +723,42 @@ public partial class MainWindow : Window
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             root.Children.Add(keyRow);
 
+            var delete = new Button
+            {
+                Content = "BORRAR PROGRAMA",
+                Padding = new Thickness(14, 8, 14, 8),
+                Margin = new Thickness(0, 12, 0, 0),
+                Background = (Brush)FindResource("Red"),
+                Foreground = Brushes.White,
+                BorderThickness = new Thickness(0),
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            delete.Click += (_, _) =>
+            {
+                if (_config.ActiveTransmission != null &&
+                    string.Equals(_config.ActiveTransmission.ProgramName, program.Name, StringComparison.OrdinalIgnoreCase))
+                {
+                    MessageBox.Show("No podés borrar un programa que tiene una transmisión activa. Finalizá primero el directo.", "Borrar programa", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+
+                if (MessageBox.Show($"¿Dar de baja el programa \"{program.Name}\"?\n\nSe quitará de esta aplicación. No se borrará su playlist ni ningún video de YouTube.",
+                    "Confirmar baja", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                    return;
+
+                _config.Programs.Remove(program);
+                if (DefaultPrograms.Contains(program.Name, StringComparer.OrdinalIgnoreCase) &&
+                    !_config.RemovedPrograms.Contains(program.Name, StringComparer.OrdinalIgnoreCase))
+                    _config.RemovedPrograms.Add(program.Name);
+
+                SaveConfig();
+                RenderPrograms();
+                RenderConfigPrograms();
+            };
+            Grid.SetRow(delete, 4);
+            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            root.Children.Add(delete);
+
             border.Child = root;
             ConfigProgramsPanel.Children.Add(border);
         }
@@ -689,7 +779,7 @@ public partial class MainWindow : Window
         panel.Children.Add(new TextBlock { Text="PORTADA", FontWeight=FontWeights.Bold }); var pathBox=new TextBox { Text="Arrastrá una imagen o seleccioná", IsReadOnly=true, AllowDrop=true, Padding=new Thickness(8), Margin=new Thickness(0,6,0,12) }; pathBox.Drop += (_,e)=>{ if(e.Data.GetDataPresent(DataFormats.FileDrop)){ var f=(e.Data.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault(IsSupportedImage); if(f!=null) pathBox.Text=f; } }; pathBox.DragOver += ImageDragOver; var choose=new Button { Content="SELECCIONAR IMAGEN", Padding=new Thickness(10), Background=(Brush)FindResource("Panel2"), Foreground=Brushes.White, BorderThickness=new Thickness(0) }; choose.Click += (_,_)=>{ var d=new OpenFileDialog{Filter="Imágenes|*.jpg;*.jpeg;*.png;*.gif"}; if(d.ShowDialog()==true) pathBox.Text=d.FileName; }; panel.Children.Add(pathBox); panel.Children.Add(choose);
         panel.Children.Add(new TextBlock{Text="CLAVE DE TRANSMISIÓN",FontWeight=FontWeights.Bold}); var keyBox=new PasswordBox{Padding=new Thickness(8),Margin=new Thickness(0,6,0,12)}; panel.Children.Add(keyBox);
         var playlistBox=new ComboBox { ItemsSource=_playlists, DisplayMemberPath="Title", SelectedValuePath="Id", Margin=new Thickness(0,12,0,12), Padding=new Thickness(5) }; panel.Children.Add(new TextBlock{Text="PLAYLIST DEL PROGRAMA",FontWeight=FontWeights.Bold}); panel.Children.Add(playlistBox);
-        var add=new Button{Content="AGREGAR",Padding=new Thickness(14,9,14,9),Background=(Brush)FindResource("Accent"),Foreground=Brushes.White,BorderThickness=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Right}; add.Click += (_,_)=>{ var n=nameBox.Text.Trim(); if(string.IsNullOrWhiteSpace(n)){MessageBox.Show("Ingresá un nombre.");return;} if(_config.Programs.Any(p=>string.Equals(p.Name,n,StringComparison.OrdinalIgnoreCase))){MessageBox.Show("Ese programa ya existe.");return;} var p=new ProgramModel{Name=n,ImagePath=pathBox.Text.StartsWith("Arrastrá")?"":pathBox.Text,StreamKey=keyBox.Password}; if(playlistBox.SelectedItem is PlaylistInfo pi){p.PlaylistId=pi.Id;p.PlaylistName=pi.Title;} _config.Programs.Add(p); SaveConfig(); RenderPrograms();RenderConfigPrograms();win.Close();}; panel.Children.Add(add); win.Content=panel; win.ShowDialog();
+        var add=new Button{Content="ACEPTAR",Padding=new Thickness(14,9,14,9),Background=(Brush)FindResource("Accent"),Foreground=Brushes.White,BorderThickness=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Right}; add.Click += (_,_)=>{ var n=nameBox.Text.Trim(); if(string.IsNullOrWhiteSpace(n)){MessageBox.Show("Ingresá un nombre.");return;} if(_config.Programs.Any(p=>string.Equals(p.Name,n,StringComparison.OrdinalIgnoreCase))){MessageBox.Show("Ese programa ya existe.");return;} var p=new ProgramModel{Name=n,ImagePath=pathBox.Text.StartsWith("Arrastrá")?"":pathBox.Text,StreamKey=keyBox.Password}; if(playlistBox.SelectedItem is PlaylistInfo pi){p.PlaylistId=pi.Id;p.PlaylistName=pi.Title;} _config.Programs.Add(p); SaveConfig(); RenderPrograms();RenderConfigPrograms();win.Close();}; panel.Children.Add(add); win.Content=panel; win.ShowDialog();
     }
 
     private async Task ExecuteProgramAsync(ProgramModel program)
@@ -726,9 +816,9 @@ public partial class MainWindow : Window
     private async Task UpdateGeneralTitleAndThumbnailAsync(string title,string imagePath)
     {
         if (_youtube == null) throw new InvalidOperationException("YouTube no está conectado.");
-        var get=_youtube.Videos.List("snippet"); get.Id=VideoId; var data=await get.ExecuteAsync(); if(data.Items.Count==0) throw new InvalidOperationException("No se encontró el directo general.");
-        var s=data.Items[0].Snippet; s.Title=title; var update=new Video { Id=VideoId, Snippet=s }; await _youtube.Videos.Update(update,"snippet").ExecuteAsync();
-        await SetThumbnailAsync(VideoId,imagePath);
+        var get=_youtube.Videos.List("snippet"); get.Id=_config.GeneralVideoId; var data=await get.ExecuteAsync(); if(data.Items.Count==0) throw new InvalidOperationException("No se encontró el directo general.");
+        var s=data.Items[0].Snippet; s.Title=title; var update=new Video { Id=_config.GeneralVideoId, Snippet=s }; await _youtube.Videos.Update(update,"snippet").ExecuteAsync();
+        await SetThumbnailAsync(_config.GeneralVideoId,imagePath);
     }
 
     private async Task<LiveBroadcast> CreateUnlistedBroadcastAsync(string title)
@@ -805,6 +895,8 @@ public partial class MainWindow : Window
 
 public sealed class ConfigModel
 {
+    public string GeneralVideoId { get; set; } = "kOZ9w9H6SAE";
+    public List<string> RemovedPrograms { get; set; } = new();
     public string Image1 {get;set;}=""; public string Time1 {get;set;}="08:00"; public string Image2 {get;set;}=""; public string Time2 {get;set;}="18:00";
     public string? StreamingPlaylistId {get;set;} public string? StreamingPlaylistName {get;set;}
     public ActiveTransmissionModel? ActiveTransmission {get;set;}
