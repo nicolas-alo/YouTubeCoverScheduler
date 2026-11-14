@@ -772,14 +772,179 @@ public partial class MainWindow : Window
 
     private async void AddProgramButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_youtube != null && _playlists.Count == 0) await LoadPlaylistsAsync();
-        var win = new Window { Title="Agregar programa", Width=520, Height=300, Owner=this, WindowStartupLocation=WindowStartupLocation.CenterOwner, Background=(Brush)FindResource("Panel"), Foreground=(Brush)FindResource("Text") };
-        var panel = new StackPanel { Margin=new Thickness(18) };
-        panel.Children.Add(new TextBlock { Text="NOMBRE", FontWeight=FontWeights.Bold }); var nameBox=new TextBox { Margin=new Thickness(0,6,0,12), Padding=new Thickness(8) }; panel.Children.Add(nameBox);
-        panel.Children.Add(new TextBlock { Text="PORTADA", FontWeight=FontWeights.Bold }); var pathBox=new TextBox { Text="Arrastrá una imagen o seleccioná", IsReadOnly=true, AllowDrop=true, Padding=new Thickness(8), Margin=new Thickness(0,6,0,12) }; pathBox.Drop += (_,e)=>{ if(e.Data.GetDataPresent(DataFormats.FileDrop)){ var f=(e.Data.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault(IsSupportedImage); if(f!=null) pathBox.Text=f; } }; pathBox.DragOver += ImageDragOver; var choose=new Button { Content="SELECCIONAR IMAGEN", Padding=new Thickness(10), Background=(Brush)FindResource("Panel2"), Foreground=Brushes.White, BorderThickness=new Thickness(0) }; choose.Click += (_,_)=>{ var d=new OpenFileDialog{Filter="Imágenes|*.jpg;*.jpeg;*.png;*.gif"}; if(d.ShowDialog()==true) pathBox.Text=d.FileName; }; panel.Children.Add(pathBox); panel.Children.Add(choose);
-        panel.Children.Add(new TextBlock{Text="CLAVE DE TRANSMISIÓN",FontWeight=FontWeights.Bold}); var keyBox=new PasswordBox{Padding=new Thickness(8),Margin=new Thickness(0,6,0,12)}; panel.Children.Add(keyBox);
-        var playlistBox=new ComboBox { ItemsSource=_playlists, DisplayMemberPath="Title", SelectedValuePath="Id", Margin=new Thickness(0,12,0,12), Padding=new Thickness(5) }; panel.Children.Add(new TextBlock{Text="PLAYLIST DEL PROGRAMA",FontWeight=FontWeights.Bold}); panel.Children.Add(playlistBox);
-        var add=new Button{Content="ACEPTAR",Padding=new Thickness(14,9,14,9),Background=(Brush)FindResource("Accent"),Foreground=Brushes.White,BorderThickness=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Right}; add.Click += (_,_)=>{ var n=nameBox.Text.Trim(); if(string.IsNullOrWhiteSpace(n)){MessageBox.Show("Ingresá un nombre.");return;} if(_config.Programs.Any(p=>string.Equals(p.Name,n,StringComparison.OrdinalIgnoreCase))){MessageBox.Show("Ese programa ya existe.");return;} var p=new ProgramModel{Name=n,ImagePath=pathBox.Text.StartsWith("Arrastrá")?"":pathBox.Text,StreamKey=keyBox.Password}; if(playlistBox.SelectedItem is PlaylistInfo pi){p.PlaylistId=pi.Id;p.PlaylistName=pi.Title;} _config.Programs.Add(p); SaveConfig(); RenderPrograms();RenderConfigPrograms();win.Close();}; panel.Children.Add(add); win.Content=panel; win.ShowDialog();
+        var win = new Window
+        {
+            Title = "Agregar programa",
+            Width = 560,
+            Height = 430,
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Background = (Brush)FindResource("Panel"),
+            Foreground = (Brush)FindResource("Text")
+        };
+
+        var panel = new StackPanel { Margin = new Thickness(18) };
+        panel.Children.Add(new TextBlock { Text = "NOMBRE DEL PROGRAMA", FontWeight = FontWeights.Bold });
+        var nameBox = new TextBox { Margin = new Thickness(0, 6, 0, 12), Padding = new Thickness(8) };
+        panel.Children.Add(nameBox);
+
+        panel.Children.Add(new TextBlock { Text = "PORTADA", FontWeight = FontWeights.Bold });
+        var pathBox = new TextBox
+        {
+            Text = "Arrastrá una imagen o seleccioná",
+            IsReadOnly = true,
+            AllowDrop = true,
+            Padding = new Thickness(8),
+            Margin = new Thickness(0, 6, 0, 8)
+        };
+        pathBox.Drop += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            {
+                var file = (e.Data.GetData(DataFormats.FileDrop) as string[])?.FirstOrDefault(IsSupportedImage);
+                if (file != null) pathBox.Text = file;
+            }
+        };
+        pathBox.DragOver += ImageDragOver;
+        var choose = new Button
+        {
+            Content = "SELECCIONAR IMAGEN",
+            Padding = new Thickness(10),
+            Background = (Brush)FindResource("Panel2"),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        choose.Click += (_, _) =>
+        {
+            var dialog = new OpenFileDialog { Filter = "Imágenes|*.jpg;*.jpeg;*.png;*.gif" };
+            if (dialog.ShowDialog() == true) pathBox.Text = dialog.FileName;
+        };
+        panel.Children.Add(pathBox);
+        panel.Children.Add(choose);
+
+        panel.Children.Add(new TextBlock { Text = "CLAVE DE TRANSMISIÓN", FontWeight = FontWeights.Bold, Margin = new Thickness(0, 12, 0, 0) });
+        var keyBox = new PasswordBox { Padding = new Thickness(8), Margin = new Thickness(0, 6, 0, 10) };
+        panel.Children.Add(keyBox);
+
+        panel.Children.Add(new TextBlock { Text = "PLAYLIST DEL PROGRAMA", FontWeight = FontWeights.Bold });
+        var playlistBox = new ComboBox
+        {
+            ItemsSource = _playlists.ToList(),
+            DisplayMemberPath = "Title",
+            SelectedValuePath = "Id",
+            Margin = new Thickness(0, 6, 0, 6),
+            Padding = new Thickness(5)
+        };
+        var searchRow = new DockPanel { LastChildFill = true };
+        var searchPlaylist = new Button
+        {
+            Content = "BUSCAR PLAYLIST",
+            Padding = new Thickness(12, 8, 12, 8),
+            Margin = new Thickness(0, 0, 0, 8),
+            Background = (Brush)FindResource("Panel2"),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0)
+        };
+        searchPlaylist.Click += async (_, _) =>
+        {
+            if (_youtube == null)
+            {
+                MessageBox.Show("Primero conectá YouTube para buscar las playlists de tu canal.", "YouTube", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            searchPlaylist.IsEnabled = false;
+            searchPlaylist.Content = "BUSCANDO...";
+            try
+            {
+                await LoadPlaylistsAsync();
+                playlistBox.ItemsSource = _playlists.ToList();
+
+                var programName = nameBox.Text.Trim();
+                var match = _playlists.FirstOrDefault(p =>
+                    string.Equals(p.Title, programName, StringComparison.OrdinalIgnoreCase));
+
+                if (match != null)
+                {
+                    playlistBox.SelectedValue = match.Id;
+                    MessageBox.Show($"Playlist encontrada y seleccionada:\n{match.Title}", "YouTube", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                else
+                {
+                    MessageBox.Show(
+                        $"Se actualizaron {_playlists.Count} playlists del canal, pero no hay una con el nombre exacto \"{programName}\".\n\nPodés elegir la playlist correspondiente en la lista.",
+                        "Buscar playlist", MessageBoxButton.OK, MessageBoxImage.Information);
+                    playlistBox.IsDropDownOpen = true;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(GetFriendlyError(ex), "No se pudieron buscar las playlists", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                searchPlaylist.IsEnabled = true;
+                searchPlaylist.Content = "BUSCAR PLAYLIST";
+            }
+        };
+        DockPanel.SetDock(searchPlaylist, Dock.Right);
+        searchRow.Children.Add(searchPlaylist);
+        searchRow.Children.Add(playlistBox);
+        panel.Children.Add(searchRow);
+        panel.Children.Add(new TextBlock
+        {
+            Text = "Buscá las playlists de tu canal y asociá la correspondiente a este programa.",
+            Foreground = (Brush)FindResource("Muted"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 12)
+        });
+
+        var add = new Button
+        {
+            Content = "ACEPTAR",
+            Padding = new Thickness(14, 9, 14, 9),
+            Background = (Brush)FindResource("Accent"),
+            Foreground = Brushes.White,
+            BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right
+        };
+        add.Click += (_, _) =>
+        {
+            var programName = nameBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(programName))
+            {
+                MessageBox.Show("Ingresá un nombre para el programa.", "Agregar programa", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (_config.Programs.Any(p => string.Equals(p.Name, programName, StringComparison.OrdinalIgnoreCase)))
+            {
+                MessageBox.Show("Ese programa ya existe.", "Agregar programa", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            if (playlistBox.SelectedItem is not PlaylistInfo selectedPlaylist)
+            {
+                MessageBox.Show("Buscá y seleccioná la playlist de YouTube correspondiente antes de aceptar.", "Falta la playlist", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var program = new ProgramModel
+            {
+                Name = programName,
+                ImagePath = pathBox.Text.StartsWith("Arrastrá") ? "" : pathBox.Text,
+                StreamKey = keyBox.Password,
+                PlaylistId = selectedPlaylist.Id,
+                PlaylistName = selectedPlaylist.Title
+            };
+            _config.Programs.Add(program);
+            SaveConfig();
+            RenderPrograms();
+            RenderConfigPrograms();
+            win.Close();
+        };
+        panel.Children.Add(add);
+        win.Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        win.ShowDialog();
     }
 
     private async Task ExecuteProgramAsync(ProgramModel program)
