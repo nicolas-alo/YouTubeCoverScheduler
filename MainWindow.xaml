@@ -63,7 +63,7 @@
                             <Grid>
                                 <StackPanel>
                                     <TextBlock Text="DIRECTO GENERAL" FontSize="12" Foreground="{StaticResource Muted}" FontWeight="Bold"/>
-                                    <TextBlock Text="kOZ9w9H6SAE" FontSize="18" FontWeight="Bold" Margin="0,4,0,0"/>
+                                    <TextBlock x:Name="GeneralVideoIdDisplay" Text="kOZ9w9H6SAE" FontSize="18" FontWeight="Bold" Margin="0,4,0,0"/>
                                 </StackPanel>
                                 <TextBlock Text="24 HORAS" Foreground="{StaticResource Green}" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                             </Grid>
@@ -144,7 +144,15 @@
                             <TextBlock Text="CONFIGURACIÓN" FontSize="20" FontWeight="Bold"/>
                             <TextBlock Text="Configuración general y de playlists. La playlist 'streaming' se busca automáticamente en el canal." Foreground="{StaticResource Muted}" Margin="0,4,0,18"/>
                             <Border Background="{StaticResource Panel2}" CornerRadius="10" Padding="16" Margin="0,0,0,14">
-                                <StackPanel><TextBlock Text="DIRECTO GENERAL" FontWeight="Bold"/><TextBlock Text="kOZ9w9H6SAE" FontSize="17" FontWeight="Bold" Margin="0,5,0,0"/><TextBlock Text="Este ID queda fijo para V1 y V2." Foreground="{StaticResource Muted}" Margin="0,4,0,0"/></StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="DIRECTO GENERAL · 24 HORAS" FontWeight="Bold"/>
+                                    <TextBlock Text="ID DEL VIDEO / DIRECTO" Foreground="{StaticResource Muted}" Margin="0,8,0,4"/>
+                                    <DockPanel LastChildFill="False">
+                                        <TextBox x:Name="GeneralVideoIdText" Width="360" Padding="9" Background="#0C0E12" Foreground="White" BorderBrush="#343A46" VerticalContentAlignment="Center"/>
+                                        <Button Content="ACEPTAR Y VINCULAR" Click="LinkGeneralVideoButton_Click" Padding="14,8" Margin="10,0,0,0" Background="{StaticResource Accent}" Foreground="White" BorderThickness="0"/>
+                                    </DockPanel>
+                                    <TextBlock Text="Ingresá el ID del directo 24 HS y aceptá para validar y vincularlo con el programador." Foreground="{StaticResource Muted}" Margin="0,7,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
                             </Border>
                             <Border Background="{StaticResource Panel2}" CornerRadius="10" Padding="16">
                                 <StackPanel>
